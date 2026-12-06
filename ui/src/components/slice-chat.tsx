@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useConfirm } from '@/components/confirm-dialog'
+import { BulkBar, SelectBox, runBulk, useSelection } from '@/components/bulk'
 import { type SliceForm } from '@/components/slice-form'
 import { reportError, useAgent } from '@/hooks/use-agent'
 import { useT } from '@/i18n'
@@ -221,6 +222,22 @@ export function SliceChat({ form, docked = false, className }: { form: SliceForm
     toast.success(t('slice.preset_applied', { name: preset.name }))
   }
 
+  const presetSelection = useSelection(presets.map((preset) => preset.id))
+  const removePresets = () => {
+    const chosen = presets.filter((preset) => presetSelection.has(preset.id))
+    confirm({
+      title: t('bulk.delete_title', { count: chosen.length }),
+      description: t('slice.preset_delete_description'),
+      confirmLabel: t('common.delete'),
+      destructive: true,
+      onConfirm: async () => {
+        await runBulk(chosen, (preset) => api.deleteSlicePreset(preset.id), t, (preset) => preset.name)
+        presetSelection.clear()
+        await reload()
+      },
+    })
+  }
+
   const removePreset = (preset: SlicePreset) =>
     confirm({
       title: t('slice.preset_delete_title', { name: preset.name }),
@@ -329,6 +346,11 @@ export function SliceChat({ form, docked = false, className }: { form: SliceForm
         {showPresets ? (
           <div className={cn('mt-1 space-y-1.5', docked && 'max-h-56 overflow-y-auto')}>
             {presets.length === 0 ? <p className="text-muted-foreground text-xs">{t('slice.presets_empty')}</p> : null}
+            <BulkBar selection={presetSelection} className="rounded-lg border px-2">
+              <Button type="button" size="xs" variant="destructive" onClick={removePresets}>
+                <Trash2 /> {t('common.delete')} ({presetSelection.selected.length})
+              </Button>
+            </BulkBar>
             {presets.map((preset) => {
               const detail = [
                 preset.description,
@@ -339,6 +361,7 @@ export function SliceChat({ form, docked = false, className }: { form: SliceForm
                 .join(' · ')
               return (
                 <div key={preset.id} className="flex items-center gap-2 text-xs">
+                  <SelectBox checked={presetSelection.has(preset.id)} onChange={() => presetSelection.toggle(preset.id)} label={t('bulk.select_row', { name: preset.name })} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium" title={preset.name}>
                       {preset.name}

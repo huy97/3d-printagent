@@ -12,6 +12,7 @@ import { Field } from '@/components/field'
 import { SelectField } from '@/components/select-field'
 import { ProgressBar } from '@/components/progress-bar'
 import { useConfirm } from '@/components/confirm-dialog'
+import { BulkBar, SelectBox, runBulk, useSelection } from '@/components/bulk'
 import { reportError, useAgent } from '@/hooks/use-agent'
 import { useT } from '@/i18n'
 import { api, type PrintStats, type Spool, type SpoolInput, type StatsBucket } from '@/lib/api'
@@ -303,6 +304,22 @@ export function FilamentTab() {
     void load()
   }, [load, finished])
 
+  const selection = useSelection(spools.map((spool) => spool.id))
+  const removeSelected = () => {
+    const chosen = spools.filter((spool) => selection.has(spool.id))
+    confirm({
+      title: t('bulk.delete_title', { count: chosen.length }),
+      description: t('filament.delete_description'),
+      confirmLabel: t('common.delete'),
+      destructive: true,
+      onConfirm: async () => {
+        await runBulk(chosen, (spool) => api.deleteSpool(spool.id), t, (spool) => spool.name)
+        selection.clear()
+        await load()
+      },
+    })
+  }
+
   const remove = (spool: Spool) =>
     confirm({
       title: t('filament.delete_title', { name: spool.name }),
@@ -425,6 +442,11 @@ export function FilamentTab() {
           </CardAction>
         </CardHeader>
         <CardContent>
+          <BulkBar selection={selection} className="mb-2 rounded-lg border px-3">
+            <Button size="xs" variant="destructive" onClick={removeSelected}>
+              <Trash2 /> {t('common.delete')} ({selection.selected.length})
+            </Button>
+          </BulkBar>
           {spools.length === 0 ? (
             <p className="text-muted-foreground py-6 text-center text-sm">{t('filament.spool_empty')}</p>
           ) : (
@@ -432,6 +454,12 @@ export function FilamentTab() {
               {spools.map((spool) => (
                 <div key={spool.id} className="space-y-2 rounded-lg border p-3">
                   <div className="flex items-start gap-2.5">
+                    <SelectBox
+                      className="mt-2"
+                      checked={selection.has(spool.id)}
+                      onChange={() => selection.toggle(spool.id)}
+                      label={t('bulk.select_row', { name: spool.name })}
+                    />
                     <span className="mt-0.5 size-7 shrink-0 rounded-full border" style={{ background: spool.color ?? 'transparent' }} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">

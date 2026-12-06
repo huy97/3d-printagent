@@ -9,6 +9,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { CodeBlock } from '@/components/code-block'
 import { CopyButton } from '@/components/copy-button'
 import { useConfirm } from '@/components/confirm-dialog'
+import { BulkBar, SelectBox, runBulk, useSelection } from '@/components/bulk'
 import { useAgent, reportError } from '@/hooks/use-agent'
 import { useT, type MessageKey } from '@/i18n'
 import { api, apiKeyStore, type ApiKey } from '@/lib/api'
@@ -66,6 +67,22 @@ export function ApiTab() {
     } catch (error) {
       reportError(error)
     }
+  }
+
+  const selection = useSelection(keys.map((item) => item.id))
+  const removeSelected = () => {
+    const chosen = keys.filter((item) => selection.has(item.id))
+    confirm({
+      title: t('bulk.delete_title', { count: chosen.length }),
+      description: t('api.delete_key_description'),
+      confirmLabel: t('common.delete'),
+      destructive: true,
+      onConfirm: async () => {
+        await runBulk(chosen, (item) => api.deleteApiKey(item.id), t, (item) => item.name)
+        selection.clear()
+        await load()
+      },
+    })
   }
 
   const remove = (item: ApiKey) =>
@@ -139,10 +156,18 @@ export function ApiTab() {
             </Alert>
           ) : null}
 
+          {local ? (
+            <BulkBar selection={selection} className="rounded-lg border px-3">
+              <Button size="xs" variant="destructive" onClick={removeSelected}>
+                <Trash2 /> {t('common.delete')} ({selection.selected.length})
+              </Button>
+            </BulkBar>
+          ) : null}
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
+                  {local ? <TableHead className="w-8" /> : null}
                   <TableHead>{t('api.col.name')}</TableHead>
                   <TableHead>{t('api.col.key')}</TableHead>
                   <TableHead>{t('api.col.created')}</TableHead>
@@ -153,6 +178,11 @@ export function ApiTab() {
               <TableBody>
                 {keys.map((item) => (
                   <TableRow key={item.id}>
+                    {local ? (
+                      <TableCell>
+                        <SelectBox checked={selection.has(item.id)} onChange={() => selection.toggle(item.id)} label={t('bulk.select_row', { name: item.name })} />
+                      </TableCell>
+                    ) : null}
                     <TableCell className="font-medium">{item.name}</TableCell>
                     <TableCell className="font-mono text-xs">{item.preview ?? '***'}</TableCell>
                     <TableCell className="text-muted-foreground text-xs">{formatTime(item.createdAt)}</TableCell>
@@ -173,7 +203,7 @@ export function ApiTab() {
                 ))}
                 {keys.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-muted-foreground text-center text-sm">
+                    <TableCell colSpan={local ? 6 : 5} className="text-muted-foreground text-center text-sm">
                       {t('api.keys_empty')}
                     </TableCell>
                   </TableRow>

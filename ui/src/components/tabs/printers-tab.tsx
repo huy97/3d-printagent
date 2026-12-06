@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { FlaskConical, LayoutGrid, MoreHorizontal, Pencil, Plug, Plus, Printer as PrinterIcon, RefreshCw, Trash2 } from 'lucide-react'
+import { FlaskConical, LayoutGrid, MoreHorizontal, Pencil, Plug, Plus, Power, PowerOff, Printer as PrinterIcon, RefreshCw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
@@ -12,6 +12,7 @@ import { PrinterDialog, type PrinterDraft } from '@/components/printer-dialog'
 import { PrinterPanels } from '@/components/printer-layout'
 import { BedClearBanner } from '@/components/printer-panels'
 import { useConfirm } from '@/components/confirm-dialog'
+import { BulkBar, SelectBox, runBulk, useSelection } from '@/components/bulk'
 import { reportError, useAgent } from '@/hooks/use-agent'
 import { useT } from '@/i18n'
 import { api, type Printer } from '@/lib/api'
@@ -32,7 +33,7 @@ function PrinterListItem({ printer, active, onSelect }: { printer: Printer; acti
       type="button"
       onClick={onSelect}
       className={cn(
-        'w-full space-y-1.5 rounded-lg border px-3 py-2.5 text-left transition-colors',
+        'min-w-0 flex-1 space-y-1.5 rounded-lg border px-3 py-2.5 text-left transition-colors',
         active ? 'border-brand/60 bg-brand/5' : 'bg-card hover:bg-accent/50',
       )}
     >
@@ -192,7 +193,23 @@ export function PrintersTab() {
   const t = useT()
   const navigate = useNavigate()
   const { printerId } = useParams()
-  const { printers, loading } = useAgent()
+  const { printers, loading, refreshPrinters } = useAgent()
+  const { confirm, dialog: confirmDialog } = useConfirm()
+  const selection = useSelection(printers.map((item) => item.id))
+  const chosen = printers.filter((item) => selection.has(item.id))
+  const bulk = async (items: Printer[], action: (printer: Printer) => Promise<unknown>) => {
+    await runBulk(items, action, t, (printer) => printer.name)
+    selection.clear()
+    await refreshPrinters().catch(() => {})
+  }
+  const removeSelected = () =>
+    confirm({
+      title: t('bulk.delete_title', { count: chosen.length }),
+      description: t('printer.delete_description'),
+      confirmLabel: t('common.delete'),
+      destructive: true,
+      onConfirm: () => bulk(chosen, (printer) => api.removePrinter(printer.id)),
+    })
   const [dialog, setDialog] = useState<{ printer?: Printer | null; draft?: PrinterDraft | null } | null>(null)
   const selected = printers.find((item) => item.id === printerId) ?? printers[0] ?? null
 
@@ -228,6 +245,7 @@ export function PrintersTab() {
   return (
     <div className="grid gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
       {dialogElement}
+      {confirmDialog}
       <div className="space-y-2">
         <div className="flex gap-2">
           <Button className="flex-1" onClick={() => setDialog({})}>
@@ -237,9 +255,30 @@ export function PrintersTab() {
             <FlaskConical />
           </Button>
         </div>
+        <BulkBar selection={selection} className="bg-card rounded-lg border px-3">
+          {chosen.some((printer) => !printer.enabled) ? (
+            <Button size="xs" variant="outline" onClick={() => void bulk(chosen.filter((printer) => !printer.enabled), (printer) => api.updatePrinter(printer.id, { enabled: true }))}>
+              <Power /> {t('printers.bulk_enable')}
+            </Button>
+          ) : null}
+          {chosen.some((printer) => printer.enabled) ? (
+            <>
+              <Button size="xs" variant="outline" onClick={() => void bulk(chosen.filter((printer) => printer.enabled), (printer) => api.updatePrinter(printer.id, { enabled: false }))}>
+                <PowerOff /> {t('printers.bulk_disable')}
+              </Button>
+              <Button size="xs" variant="outline" onClick={() => void bulk(chosen.filter((printer) => printer.enabled), (printer) => api.reconnect(printer.id))}>
+                <RefreshCw /> {t('printer.reconnect')}
+              </Button>
+            </>
+          ) : null}
+          <Button size="xs" variant="destructive" onClick={removeSelected}>
+            <Trash2 /> {t('common.delete')} ({chosen.length})
+          </Button>
+        </BulkBar>
         <div className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
           {printers.map((printer) => (
-            <div key={printer.id} className="min-w-60 flex-1 lg:min-w-0">
+            <div key={printer.id} className="flex min-w-60 flex-1 items-center gap-2 lg:min-w-0">
+              <SelectBox checked={selection.has(printer.id)} onChange={() => selection.toggle(printer.id)} label={t('bulk.select_row', { name: printer.name })} />
               <PrinterListItem printer={printer} active={printer.id === selected?.id} onSelect={() => navigate(`/printers/${encodeURIComponent(printer.id)}`)} />
             </div>
           ))}

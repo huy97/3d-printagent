@@ -14,6 +14,7 @@ import { PrintDialog } from '@/components/print-dialog'
 import { SliceChat } from '@/components/slice-chat'
 import { SliceAdvancedFields, SliceProfileFields, SliceUnavailable, useSliceForm } from '@/components/slice-form'
 import { useConfirm } from '@/components/confirm-dialog'
+import { BulkBar, SelectBox, runBulk, useSelection } from '@/components/bulk'
 import { reportError, useAgent } from '@/hooks/use-agent'
 import { useT } from '@/i18n'
 import { api, mediaUrl, type LibraryFile } from '@/lib/api'
@@ -84,9 +85,13 @@ function SlicedRow({
   onSelect,
   onPrint,
   onDelete,
+  checked,
+  onToggle,
 }: {
   file: LibraryFile
   active: boolean
+  checked: boolean
+  onToggle: () => void
   onSelect: () => void
   onPrint: () => void
   onDelete: () => void
@@ -103,6 +108,7 @@ function SlicedRow({
 
   return (
     <div className={`bg-card flex items-center gap-3 rounded-lg border p-2.5 ${active ? 'border-brand ring-brand/30 ring-1' : ''}`}>
+      <SelectBox checked={checked} onChange={onToggle} label={t('bulk.select_row', { name: file.name })} />
       <FileThumb file={file} className="size-14 shrink-0" />
       <button type="button" onClick={onSelect} className="min-w-0 flex-1 text-left" title={t('editor.preview')}>
         <div className="truncate text-sm font-medium" title={file.name}>
@@ -240,6 +246,22 @@ export function FileEditor() {
     }
   }
 
+  const slicedShown = showAll ? sliced : sliced.slice(0, RECENT)
+  const slicedSelection = useSelection(slicedShown.map((item) => item.id))
+  const removeSliced = () => {
+    const chosen = slicedShown.filter((item) => slicedSelection.has(item.id))
+    confirm({
+      title: t('bulk.delete_title', { count: chosen.length }),
+      description: t('files.delete_description'),
+      confirmLabel: t('common.delete'),
+      destructive: true,
+      onConfirm: async () => {
+        await runBulk(chosen, (item) => api.deleteFile(item.id), t, (item) => item.name)
+        slicedSelection.clear()
+      },
+    })
+  }
+
   const remove = (target: LibraryFile) =>
     confirm({
       title: t('files.delete_title', { name: target.name }),
@@ -332,7 +354,12 @@ export function FileEditor() {
           {sliced.length > 0 ? (
             <div className="space-y-2">
               <p className="text-sm font-medium">{t('editor.sliced', { count: sliced.length })}</p>
-              {(showAll ? sliced : sliced.slice(0, RECENT)).map((item) => (
+              <BulkBar selection={slicedSelection} className="bg-card rounded-lg border px-3">
+                <Button size="xs" variant="destructive" onClick={removeSliced}>
+                  <Trash2 /> {t('common.delete')} ({slicedSelection.selected.length})
+                </Button>
+              </BulkBar>
+              {slicedShown.map((item) => (
                 <SlicedRow
                   key={item.id}
                   file={item}
@@ -340,6 +367,8 @@ export function FileEditor() {
                   onSelect={() => setPreviewId(item.id)}
                   onPrint={() => setPrintFile(item)}
                   onDelete={() => remove(item)}
+                  checked={slicedSelection.has(item.id)}
+                  onToggle={() => slicedSelection.toggle(item.id)}
                 />
               ))}
               {sliced.length > RECENT ? (

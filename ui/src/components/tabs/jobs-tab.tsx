@@ -13,6 +13,7 @@ import { FileThumb } from '@/components/file-thumb'
 import { CopyButton } from '@/components/copy-button'
 import { PrintDialog } from '@/components/print-dialog'
 import { useConfirm } from '@/components/confirm-dialog'
+import { BulkBar, SelectBox, runBulk, useSelection } from '@/components/bulk'
 import { reportError, useAgent } from '@/hooks/use-agent'
 import { useI18n, useT } from '@/i18n'
 import { translateOptional } from '@/i18n/locale'
@@ -43,7 +44,17 @@ function jobDuration(job: Job) {
   return (end - new Date(job.startedAt).getTime()) / 1000
 }
 
-export function JobRow({ job, file, onReprint }: { job: Job; file: LibraryFile | null; onReprint: (job: Job) => void }) {
+export function JobRow({
+  job,
+  file,
+  onReprint,
+  select,
+}: {
+  job: Job
+  file: LibraryFile | null
+  onReprint: (job: Job) => void
+  select?: { checked: boolean; onToggle: () => void }
+}) {
   const t = useT()
   const { locale } = useI18n()
   const originLabel = translateOptional(locale, `jobs.origin.${job.origin}`)
@@ -142,6 +153,7 @@ export function JobRow({ job, file, onReprint }: { job: Job; file: LibraryFile |
         </DialogContent>
       </Dialog>
       <div className="flex min-w-0 flex-1 items-center gap-3">
+        {select ? <SelectBox checked={select.checked} onChange={select.onToggle} label={t('bulk.select_row', { name: job.fileName })} /> : null}
         {file ? (
           <FileThumb file={file} className="size-11 shrink-0" />
         ) : (
@@ -280,7 +292,7 @@ export function JobRow({ job, file, onReprint }: { job: Job; file: LibraryFile |
 
 export function JobsTab() {
   const t = useT()
-  const { jobs, files, printers } = useAgent()
+  const { jobs, files, printers, refreshJobs } = useAgent()
   const { confirm, dialog } = useConfirm()
   const [filter, setFilter] = useState<Filter>('all')
   const [printerId, setPrinterId] = useState('all')
@@ -293,6 +305,39 @@ export function JobsTab() {
   const visible = filter === 'queued' ? [...filtered].sort(queueOrder) : filtered
   const counts = Object.fromEntries(FILTERS.map((item) => [item, jobs.filter((job) => matches(job, item)).length])) as Record<Filter, number>
   const pooled = jobs.some((job) => job.status === 'queued' && !job.printerId)
+  const selection = useSelection(visible.map((job) => job.id))
+  const chosen = visible.filter((job) => selection.has(job.id))
+  const chosenQueued = chosen.filter((job) => job.status === 'queued')
+  const chosenLive = chosen.filter((job) => job.status === 'queued' || ACTIVE.has(job.status))
+  const chosenRemovable = chosen.filter((job) => job.status === 'queued' || FINAL.has(job.status))
+
+  const bulk = async (items: Job[], action: (job: Job) => Promise<unknown>) => {
+    await runBulk(items, action, t, (job) => job.fileName)
+    selection.clear()
+    await refreshJobs().catch(() => {})
+  }
+  const bulkCancel = () =>
+    confirm({
+      title: t('jobs.bulk_cancel_title', { count: chosenLive.length }),
+      description: t('jobs.bulk_cancel_description'),
+      confirmLabel: t('jobs.cancel'),
+      destructive: true,
+      onConfirm: () => bulk(chosenLive, (job) => api.cancelJob(job.id)),
+    })
+  const bulkDelete = () =>
+    confirm({
+      title: t('bulk.delete_title', { count: chosenRemovable.length }),
+      description: t('bulk.delete_description'),
+      confirmLabel: t('common.delete'),
+      destructive: true,
+      onConfirm: () => bulk(chosenRemovable, (job) => api.deleteJob(job.id)),
+    })
+  // Moving several rows to one end keeps their relative order only when they are sent in the right sequence.
+  const bulkMove = (direction: 'top' | 'bottom') => {
+    const ordered = [...chosenQueued].sort(queueOrder)
+    void bulk(direction === 'top' ? ordered.reverse() : ordered, (job) => api.moveJob(job.id, direction))
+  }
+  const bulkBump = (delta: number) => void bulk(chosenQueued, (job) => api.updateJob(job.id, { priority: (job.priority ?? 0) + delta }))
 
   const clear = () =>
     confirm({
@@ -352,6 +397,34 @@ export function JobsTab() {
           </div>
         </CardHeader>
         <CardContent className="px-0">
+          <BulkBar selection={selection} className="border-b">
+            {chosenQueued.length > 0 ? (
+              <>
+                <Button size="xs" variant="outline" onClick={() => bulkMove('top')}>
+                  <ChevronsUp /> {t('jobs.move_top')}
+                </Button>
+                <Button size="xs" variant="outline" onClick={() => bulkMove('bottom')}>
+                  <ChevronsDown /> {t('jobs.move_bottom')}
+                </Button>
+                <Button size="xs" variant="outline" onClick={() => bulkBump(1)}>
+                  <ArrowUp /> {t('jobs.priority_up')}
+                </Button>
+                <Button size="xs" variant="outline" onClick={() => bulkBump(-1)}>
+                  <ArrowDown /> {t('jobs.priority_down')}
+                </Button>
+              </>
+            ) : null}
+            {chosenLive.length > 0 ? (
+              <Button size="xs" variant="outline" onClick={bulkCancel}>
+                <XCircle /> {t('jobs.cancel')} ({chosenLive.length})
+              </Button>
+            ) : null}
+            {chosenRemovable.length > 0 ? (
+              <Button size="xs" variant="destructive" onClick={bulkDelete}>
+                <Trash2 /> {t('common.delete')} ({chosenRemovable.length})
+              </Button>
+            ) : null}
+          </BulkBar>
           {visible.length === 0 ? (
             <div className="text-muted-foreground flex flex-col items-center gap-2 py-14 text-sm">
               <Layers className="size-6 opacity-50" />
@@ -363,6 +436,7 @@ export function JobsTab() {
                 key={job.id}
                 job={job}
                 file={job.fileId ? (fileMap.get(job.fileId) ?? null) : null}
+                select={{ checked: selection.has(job.id), onToggle: () => selection.toggle(job.id) }}
                 onReprint={(item) => {
                   const file = item.fileId ? fileMap.get(item.fileId) : null
                   if (file) setReprint({ file, printerId: item.printerId })

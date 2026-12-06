@@ -9,6 +9,7 @@ import {
   Layers,
   LayoutGrid,
   Link2,
+  ListChecks,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -34,6 +35,7 @@ import { PrintDialog } from '@/components/print-dialog'
 import { SliceDialog } from '@/components/slice-dialog'
 import { ProgressBar } from '@/components/progress-bar'
 import { useConfirm } from '@/components/confirm-dialog'
+import { runBulk } from '@/components/bulk'
 import { reportError, useAgent } from '@/hooks/use-agent'
 import { useT } from '@/i18n'
 import { api, mediaUrl, uploadWithProgress, type LibraryFile } from '@/lib/api'
@@ -246,9 +248,9 @@ function FileCard({
   ].filter(Boolean)
 
   return (
-    <Card className={cn('group gap-0 overflow-hidden py-0', selecting && !isCombinable(file) && 'opacity-50', selected && 'ring-brand ring-2')}>
+    <Card className={cn('group gap-0 overflow-hidden py-0', selected && 'ring-brand ring-2')}>
       {selecting ? (
-        <button type="button" disabled={!isCombinable(file)} onClick={onToggle} className="relative block text-left">
+        <button type="button" onClick={onToggle} className="relative block text-left">
           <FileThumb file={file} className="aspect-[4/3] w-full rounded-none border-0 border-b" />
           <span
             className={cn(
@@ -397,6 +399,18 @@ export function FilesTab() {
     setSelecting(false)
     setPicked([])
   }
+  const allPicked = visible.length > 0 && visible.every((file) => picked.includes(file.id))
+  const removePicked = () =>
+    confirm({
+      title: t('bulk.delete_title', { count: pickedFiles.length }),
+      description: t('files.delete_description'),
+      confirmLabel: t('common.delete'),
+      destructive: true,
+      onConfirm: async () => {
+        await runBulk(pickedFiles, (file) => api.deleteFile(file.id), t, (file) => file.name)
+        stopSelecting()
+      },
+    })
 
   const upload = async (list: FileList | File[]) => {
     for (const file of Array.from(list)) {
@@ -560,17 +574,29 @@ export function FilesTab() {
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {selecting ? (
             <>
-              <span className="text-muted-foreground text-xs">{t('files.combine_picked', { count: picked.length })}</span>
+              <span className="text-muted-foreground text-xs">{t('bulk.selected', { count: picked.length, total: visible.length })}</span>
+              <Button size="xs" variant="outline" onClick={() => setPicked(allPicked ? [] : visible.map((file) => file.id))}>
+                {t('bulk.select_all')}
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                title={t('files.combine_hint')}
+                disabled={picked.length === 0 || !pickedFiles.every(isCombinable)}
+                onClick={() => setCombineOpen(true)}
+              >
+                <Combine /> {t('files.combine')}
+              </Button>
+              <Button size="xs" variant="destructive" disabled={picked.length === 0} onClick={removePicked}>
+                <Trash2 /> {t('common.delete')} ({picked.length})
+              </Button>
               <Button size="xs" variant="outline" onClick={stopSelecting}>
                 {t('common.cancel')}
-              </Button>
-              <Button size="xs" disabled={picked.length === 0} onClick={() => setCombineOpen(true)}>
-                <Combine /> {t('files.combine_next')}
               </Button>
             </>
           ) : (
             <Button size="xs" variant="outline" title={t('files.combine_hint')} onClick={() => setSelecting(true)}>
-              <Combine /> {t('files.combine')}
+              <ListChecks /> {t('bulk.select')}
             </Button>
           )}
           {derivedCount > 0 ? (

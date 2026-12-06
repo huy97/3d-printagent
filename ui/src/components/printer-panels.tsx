@@ -8,6 +8,7 @@ import { Switch } from '@/components/ui/switch'
 import { ProgressBar } from '@/components/progress-bar'
 import { TempChart } from '@/components/temp-chart'
 import { useConfirm } from '@/components/confirm-dialog'
+import { BulkBar, SelectBox, runBulk, useSelection } from '@/components/bulk'
 import { useCommand } from '@/hooks/use-command'
 import { reportError, useAgent } from '@/hooks/use-agent'
 import { useT } from '@/i18n'
@@ -520,6 +521,9 @@ export function PrinterFilesCard({ printer }: { printer: Printer }) {
     if (enabled && online && printer.driver !== 'bambu') void load()
   }, [enabled, online, load, printer.driver])
 
+  const fileKey = (file: PrinterFile) => file.path || file.name
+  const selection = useSelection((files ?? []).map(fileKey))
+
   if (!enabled) return null
 
   const start = (file: PrinterFile) =>
@@ -536,6 +540,21 @@ export function PrinterFilesCard({ printer }: { printer: Printer }) {
         }
       },
     })
+
+  const removeSelected = () => {
+    const chosen = (files ?? []).filter((file) => selection.has(fileKey(file)))
+    confirm({
+      title: t('bulk.delete_title', { count: chosen.length }),
+      description: t('bulk.delete_description'),
+      confirmLabel: t('common.delete'),
+      destructive: true,
+      onConfirm: async () => {
+        await runBulk(chosen, (file) => api.deletePrinterFile(printer.id, fileKey(file)), t, (file) => file.name)
+        selection.clear()
+        await load()
+      },
+    })
+  }
 
   const remove = (file: PrinterFile) =>
     confirm({
@@ -571,8 +590,14 @@ export function PrinterFilesCard({ printer }: { printer: Printer }) {
         {files && files.length === 0 ? <p className="text-muted-foreground text-xs">{t('printer.files_empty')}</p> : null}
         {files && files.length > 0 ? (
           <div className="-mx-2 max-h-80 overflow-y-auto">
+            <BulkBar selection={selection} className="bg-card sticky top-0 z-10 px-2">
+              <Button size="xs" variant="destructive" onClick={removeSelected}>
+                <Trash2 /> {t('common.delete')} ({selection.selected.length})
+              </Button>
+            </BulkBar>
             {files.map((file) => (
               <div key={file.path || file.name} className="hover:bg-accent/40 flex items-center gap-2 rounded-md px-2 py-1.5">
+                <SelectBox checked={selection.has(fileKey(file))} onChange={() => selection.toggle(fileKey(file))} label={t('bulk.select_row', { name: file.name })} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm" title={file.path}>
                     {file.name}
@@ -729,6 +754,16 @@ export function MaintenanceCard({ printer }: { printer: Printer }) {
     }
   }
 
+  const tasks = info?.tasks ?? []
+  const selection = useSelection(tasks.map((task) => task.id))
+  const chosen = tasks.filter((task) => selection.has(task.id))
+  const chosenCustom = chosen.filter((task) => task.custom)
+  const bulk = async (items: typeof tasks, action: (id: string) => Promise<unknown>) => {
+    await runBulk(items, (task) => action(task.id), t, (task) => task.name)
+    selection.clear()
+    await load()
+  }
+
   const add = async () => {
     const interval = Number(hours)
     if (!name.trim() || !(interval >= 1)) return
@@ -778,9 +813,32 @@ export function MaintenanceCard({ printer }: { printer: Printer }) {
             </Button>
           </form>
         ) : null}
+        <BulkBar selection={selection} className="rounded-lg border px-3">
+          <Button size="xs" variant="outline" onClick={() => void bulk(chosen, (id) => api.completeMaintenance(printer.id, id))}>
+            <CheckCircle2 /> {t('maintenance.done')} ({chosen.length})
+          </Button>
+          {chosenCustom.length > 0 ? (
+            <Button
+              size="xs"
+              variant="destructive"
+              onClick={() =>
+                confirm({
+                  title: t('bulk.delete_title', { count: chosenCustom.length }),
+                  description: t('bulk.delete_description'),
+                  confirmLabel: t('common.delete'),
+                  destructive: true,
+                  onConfirm: () => bulk(chosenCustom, (id) => api.deleteMaintenance(printer.id, id)),
+                })
+              }
+            >
+              <Trash2 /> {t('common.delete')} ({chosenCustom.length})
+            </Button>
+          ) : null}
+        </BulkBar>
         {info?.tasks.map((task) => (
           <div key={task.id} className="space-y-1.5">
             <div className="flex items-center gap-2 text-sm">
+              <SelectBox checked={selection.has(task.id)} onChange={() => selection.toggle(task.id)} label={t('bulk.select_row', { name: task.name })} />
               {task.due ? <AlertTriangle className="text-warn size-3.5 shrink-0" /> : null}
               <span className="min-w-0 flex-1 truncate" title={task.name}>
                 {task.name}
