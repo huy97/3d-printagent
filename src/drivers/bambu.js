@@ -800,6 +800,8 @@ export class BambuDriver extends BaseDriver {
         tray_type: info.type,
       },
     });
+    // P1 firmware does not push the changed tray on its own; without this the status keeps the old values until the next pushall.
+    this.request({ pushing: { command: 'pushall' } });
     return { ...result, slot: index, profile: info.id, type: info.type };
   }
 

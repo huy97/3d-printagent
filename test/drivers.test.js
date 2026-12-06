@@ -540,7 +540,8 @@ test('Bambu A2L new protocol: control commands match BambuStudio', async () => {
 
   driver.replyTimeoutMs = 10;
   await driver.setTray({ slot: 254, filament: { id: 'GFG00', settingId: '', type: 'PETG', tempMin: 230, tempMax: 270 }, color: '#ffffff' });
-  assert.deepEqual(body(), {
+  assert.equal(sent.at(-1).pushing.command, 'pushall', 'P1 firmware does not push the changed tray by itself');
+  assert.deepEqual(body(-2), {
     command: 'ams_filament_setting', ams_id: 255, slot_id: 0, tray_id: 254, tray_info_idx: 'GFG00', setting_id: '',
     tray_color: 'FFFFFFFF', nozzle_temp_min: 230, nozzle_temp_max: 270, tray_type: 'PETG',
   });
@@ -619,7 +620,7 @@ test('Bambu: set_ams_tray targets the AMS slot and keeps the current profile whe
     ams: [{ id: '0', tray: [{ id: '0' }, { id: '1', tray_info_idx: 'GFA00', tray_type: 'PLA', tray_color: 'FD8008FF', nozzle_temp_min: '190', nozzle_temp_max: '230' }] }],
   };
   const body = () => {
-    const { sequence_id: _sequence, ...rest } = sent.at(-1).print;
+    const { sequence_id: _sequence, ...rest } = sent.findLast((message) => message.print).print;
     return rest;
   };
 
