@@ -365,6 +365,14 @@ export function buildOpenApi(baseUrl) {
         'Unload filament from the nozzle',
         commandBody({ temperature: { type: 'number' }, length: { type: 'number' } }),
       ),
+      '/api/printers/{id}/set-tray': printerAction(
+        'Bambu: set the filament an AMS tray reports (profile, type, color, nozzle range), as Bambu Studio does. Nothing is loaded',
+        commandBody({
+          slot: { type: 'number', description: 'AMS slot counted from 0, 254 is the external spool' },
+          filament: { type: 'string', description: 'Slicer filament profile name, e.g. "Bambu Support For PLA"; omit to keep the current one' },
+          color: { type: 'string', example: '#FF6A13' },
+        }),
+      ),
       '/api/printers/{id}/calibrate': printerAction(
         'Run printer calibration (bed leveling, vibration compensation, noise cancelling...). Supported items are listed in the `calibrations` field of the printer',
         commandBody(

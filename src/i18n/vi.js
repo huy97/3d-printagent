@@ -116,6 +116,8 @@ export const vi = {
   'error.printer_disabled': 'Máy "{name}" đang bị tắt trong agent',
   'error.printer_driver_error': 'Driver của máy "{name}" chưa khởi tạo được: {message}',
   'error.printer_offline': 'Máy "{name}" đang mất kết nối',
+  'error.bambu_command_unauthorized': 'Máy từ chối lệnh (err_code {code}): Authorization Control đang chặn lệnh qua LAN. Bật LAN Only Mode và Developer Mode trên máy, hoặc đổi trong Bambu Studio / Bambu Handy',
+  'error.bambu_command_rejected': 'Máy từ chối lệnh (err_code {code})',
   'error.printer_not_ready': 'Máy "{name}" chưa sẵn sàng để in (đang in, lỗi hoặc mất kết nối)',
   'error.printer_busy_printing': 'Máy đang in, không thực hiện được thao tác này',
   'error.bambu_axis_not_homed': 'Trục {axes} chưa về gốc, hãy về gốc trước khi di chuyển',
@@ -318,6 +320,8 @@ export const vi = {
   'mcp.load_filament.description': 'Nạp nhựa vào đầu phun. Máy tự gia nhiệt trước nếu đầu phun còn nguội. Bambu nạp từ khay AMS theo tham số slot, Klipper gọi macro LOAD_FILAMENT nếu máy có.',
   'mcp.unload_filament.title': 'Rút nhựa',
   'mcp.unload_filament.description': 'Rút nhựa ra khỏi đầu phun. Máy tự gia nhiệt trước nếu đầu phun còn nguội. Không chạy được khi máy đang in.',
+  'mcp.set_ams_tray.title': 'Khai báo khay AMS',
+  'mcp.set_ams_tray.description': 'Đặt loại nhựa mà khay AMS (hoặc cuộn ngoài) báo cho máy, giống thao tác trong Bambu Studio: loại nhựa, màu và khoảng nhiệt đầu phun lấy từ profile nhựa của slicer. Chỉ đổi thông tin khay, không nạp nhựa hay di chuyển gì. Chỉ máy Bambu.',
   'mcp.emergency_stop.title': 'Dừng khẩn cấp',
   'mcp.emergency_stop.description': 'Dừng khẩn cấp máy in (M112 hoặc tương đương). Chỉ dùng khi người dùng yêu cầu, máy thường phải khởi động lại sau đó.',
   'mcp.mark_bed_cleared.title': 'Xác nhận bàn in trống',
@@ -443,6 +447,8 @@ export const vi = {
   'mcp.arg.filamentTemp': 'Nhiệt độ đầu phun khi nạp/rút, bỏ trống thì lấy nhiệt độ đang đặt hoặc 220°C',
   'mcp.arg.filamentLength': 'Chiều dài nhựa cần đẩy hoặc rút tính bằng mm, mặc định 100',
   'mcp.arg.filamentSlot': 'Bambu: số thứ tự khay AMS tính từ 0, để 254 nếu dùng cuộn ngoài',
+  'mcp.arg.trayFilament': 'Profile nhựa của slicer, tên đầy đủ hoặc tên gọn như "Bambu Support For PLA", "Bambu PETG Basic"; bỏ trống để giữ profile hiện tại, chỉ đổi màu',
+  'mcp.arg.trayColor': 'Màu khay dạng hex, ví dụ #FF6A13; bỏ trống để giữ màu hiện tại',
 
   'cli.tagline': '3D PrintAgent - quản lý máy in 3D qua REST, WebSocket và MCP',
   'cli.usage': [

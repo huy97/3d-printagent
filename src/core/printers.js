@@ -6,6 +6,7 @@ import { deleteTelemetry, queryTelemetry, recordSample } from './telemetry.js';
 import { createDriver, driverClass } from '../drivers/index.js';
 import { CALIBRATION_OPTIONS, CAPABILITY_KEYS, FILAMENT_DEFAULTS, MIN_EXTRUDE_TEMP, emptyStatus, statusMessage } from '../drivers/base.js';
 import { shortId } from '../util/id.js';
+import { filamentProfile } from './slicer.js';
 import { createLogger } from '../util/logger.js';
 import { badRequest, conflict, forbidden, notFound, upstreamError } from '../util/errors.js';
 
@@ -562,6 +563,7 @@ const ACTION_CAPABILITY = {
   light: 'light',
   loadFilament: 'filament',
   unloadFilament: 'filament',
+  setTray: 'filament',
   emergencyStop: 'emergencyStop',
   connect: 'connect',
   calibrate: 'calibrate',
@@ -641,6 +643,17 @@ async function runCommand(record, driver, action, params) {
     case 'unloadFilament': {
       assertNotPrinting(record, driver);
       result = await driver[action](filamentOptions(driver, params));
+      break;
+    }
+    case 'setTray': {
+      const color = params.color === undefined || params.color === null || params.color === '' ? null : String(params.color).trim();
+      if (color && !/^#?[0-9a-f]{6}$/i.test(color)) throw badRequest('error.field_invalid', { field: 'color' });
+      if (!params.filament && !color) throw badRequest('error.field_required', { field: 'filament' });
+      result = await driver.setTray({
+        slot: numberInRange(params.slot, 'slot', 0, 254),
+        filament: params.filament ? filamentProfile(params.filament, record.id) : null,
+        color: color ? `#${color.replace('#', '')}` : null,
+      });
       break;
     }
     case 'calibrate': {

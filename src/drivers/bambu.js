@@ -135,6 +135,9 @@ function mergeDeep(target, source) {
 const VIRTUAL_TRAY_MAIN = 255;
 const VIRTUAL_TRAY_LEGACY = 254;
 const UNLOAD_SLOT = 255;
+// Reply err_code when the printer's Authorization Control refuses a command without a Bambu signature.
+const UNAUTHORIZED_COMMAND = 0x05024007;
+const REPLY_TIMEOUT_MS = 5000;
 // AIR_FUN::FAN_COOLING_0_AIRDOOR, also the M106 P parameter for the part cooling fan.
 const COOLING_FAN = 1;
 // Speeds StatusPanel uses when jogging an axis (mm/min).
@@ -253,6 +256,7 @@ export class BambuDriver extends BaseDriver {
     this.modules = {};
     this.client = null;
     this.sequence = 0;
+    this.replies = new Map();
     this.pushTimer = null;
     this.cameraClients = new Set();
     this.cameraSocket = null;
@@ -366,9 +370,36 @@ export class BambuDriver extends BaseDriver {
     return { ok: true, sequence: this.sequence };
   }
 
+  /** Waits for the reply echoing the sequence_id; firmware with Authorization Control rejects unsigned commands there. */
+  async requestReply(payload, timeoutMs = this.replyTimeoutMs ?? REPLY_TIMEOUT_MS) {
+    const result = this.request(payload);
+    const sequence = String(result.sequence);
+    const reply = await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.replies.delete(sequence);
+        resolve(null);
+      }, timeoutMs);
+      this.replies.set(sequence, (message) => {
+        clearTimeout(timer);
+        resolve(message);
+      });
+    });
+    const code = Number(reply?.err_code ?? 0);
+    if (code) {
+      const hex = `0x${code.toString(16).toUpperCase().padStart(8, '0')}`;
+      throw upstreamError(code === UNAUTHORIZED_COMMAND ? 'error.bambu_command_unauthorized' : 'error.bambu_command_rejected', { code: hex });
+    }
+    return { ...result, confirmed: Boolean(reply) };
+  }
+
   handleMessage(payload) {
     const data = safeParse(payload);
     if (!data) return;
+    const sequence = data.print?.sequence_id;
+    if (sequence !== undefined && data.print.command !== 'push_status' && this.replies.has(String(sequence))) {
+      this.replies.get(String(sequence))(data.print);
+      this.replies.delete(String(sequence));
+    }
     if (data.info?.command === 'get_version') {
       this.modules = Object.fromEntries((data.info.module ?? []).map((item) => [item.name, item.sw_ver]));
       const ota = this.modules.ota;
@@ -423,6 +454,7 @@ export class BambuDriver extends BaseDriver {
           id: `${unit.id}-${tray.id}`,
           type: tray.tray_type || null,
           color: trayColor(tray.tray_color),
+          profile: tray.tray_info_idx || null,
           remain: Number.isFinite(Number(tray.remain)) && Number(tray.remain) >= 0 ? Number(tray.remain) : null,
         };
         trays.push(entry);
@@ -467,7 +499,7 @@ export class BambuDriver extends BaseDriver {
       extra: {
         ams,
         amsActiveTray: report.ams?.tray_now ?? null,
-        externalSpool: spool ? { type: spool.tray_type || null, color: trayColor(spool.tray_color) } : null,
+        externalSpool: spool ? { type: spool.tray_type || null, color: trayColor(spool.tray_color), profile: spool.tray_info_idx || null } : null,
         wifi: report.wifi_signal ?? null,
         hms,
         nozzleDiameter: report.nozzle_diameter ?? null,
@@ -725,6 +757,50 @@ export class BambuDriver extends BaseDriver {
     // Sending a tray that does not exist leaves a printer without AMS waiting forever at the load step.
     if (!Number.isInteger(index) || !this.hasTray(index)) throw badRequest('error.field_invalid', { field: 'slot' });
     return { ...this.changeFilament({ load: true, amsId: Math.floor(index / 4), slotId: index % 4, temperature }), slot: index };
+  }
+
+  trayReport(index) {
+    if (index === VIRTUAL_TRAY_LEGACY) {
+      const { vir_slot: slots, vt_tray: legacy } = this.report;
+      return (Array.isArray(slots) ? slots.find((item) => String(item.id) === String(VIRTUAL_TRAY_MAIN)) : null) ?? legacy ?? null;
+    }
+    const unit = (this.report.ams?.ams ?? []).find((item) => Number(item.id) === Math.floor(index / 4));
+    return (unit?.tray ?? []).find((tray) => Number(tray.id) === index % 4) ?? null;
+  }
+
+  /**
+   * MachineObject::command_ams_filament_settings: the external spool is ams_id 255, slot_id 0, tray_id 254.
+   * Without `filament` the tray keeps its current profile, so only the color changes.
+   */
+  async setTray({ slot, filament, color }) {
+    const index = Number(slot);
+    const external = index === VIRTUAL_TRAY_LEGACY;
+    if (!Number.isInteger(index) || (!external && !this.hasTray(index))) throw badRequest('error.field_invalid', { field: 'slot' });
+    const current = this.trayReport(index) ?? {};
+    const info = filament ?? {
+      id: current.tray_info_idx,
+      settingId: current.setting_id ?? '',
+      type: current.tray_type,
+      tempMin: Number(current.nozzle_temp_min),
+      tempMax: Number(current.nozzle_temp_max),
+    };
+    if (!info.id || !info.type) throw badRequest('error.field_required', { field: 'filament' });
+    const slotId = external ? 0 : index % 4;
+    const result = await this.requestReply({
+      print: {
+        command: 'ams_filament_setting',
+        ams_id: external ? VIRTUAL_TRAY_MAIN : Math.floor(index / 4),
+        slot_id: slotId,
+        tray_id: external ? VIRTUAL_TRAY_LEGACY : slotId,
+        tray_info_idx: info.id,
+        setting_id: info.settingId ?? '',
+        tray_color: color ? `${color.slice(1).toUpperCase()}FF` : (current.tray_color || 'FFFFFFFF'),
+        nozzle_temp_min: Math.round(info.tempMin) || 0,
+        nozzle_temp_max: Math.round(info.tempMax) || 0,
+        tray_type: info.type,
+      },
+    });
+    return { ...result, slot: index, profile: info.id, type: info.type };
   }
 
   async unloadFilament({ temperature = FILAMENT_DEFAULTS.temperature } = {}) {

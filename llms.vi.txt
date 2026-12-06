@@ -187,6 +187,7 @@ Endpoint chung: `POST /api/printers/:id/command` với `{ "action": "...", "para
 | `/gcode` | `gcode` | `gcode` (nhiều dòng được) |
 | `/load-filament` | `loadFilament` | `temperature` (°C, bỏ trống thì lấy nhiệt độ đang đặt hoặc 220), `length` (mm, 10-1000, mặc định 100), `slot` (Bambu: khay AMS từ 0, 254 là cuộn ngoài) |
 | `/unload-filament` | `unloadFilament` | `temperature`, `length` |
+| `/set-tray` | `setTray` | `slot` (Bambu: khay AMS từ 0, 254 là cuộn ngoài), `filament` (profile nhựa của slicer, ví dụ `Bambu Support For PLA`; bỏ trống để giữ profile hiện tại), `color` (`#RRGGBB`). Chỉ đổi thông tin khay |
 | `/calibrate` | `calibrate` | `options` (mảng hạng mục, xem dưới), `confirmBedClear` |
 | `/emergency-stop` | `emergencyStop` | |
 | `/connect` | `connect` | OctoPrint connect, Klipper firmware restart |
@@ -325,7 +326,7 @@ Mặc định đăng ký mọi kênh trừ `log`. Đổi bằng `{"type":"subscr
 - Streamable HTTP: `http://127.0.0.1:7790/mcp` với header `x-api-key`.
 - stdio: `npx -y @hyydev/3d-printagent mcp` (hoặc `node bin/3d-printagent.js mcp` khi chạy từ mã nguồn), biến môi trường `PRINTAGENT3D_URL` và `PRINTAGENT3D_API_KEY`. Mặc định stdio là cầu nối tới agent đang chạy để không có hai tiến trình cùng kết nối một máy in; thêm `--standalone` khi agent không chạy.
 
-Tool: `agent_status`, `list_printers`, `get_printer_status`, `list_drivers`, `add_printer`, `remove_printer`, `detect_printer`, `discover_printers`, `list_files`, `upload_file`, `delete_file`, `list_printer_files`, `print_file`, `list_jobs`, `get_job`, `get_printer_history`, `get_job_history`, `start_job`, `cancel_job`, `pause_print`, `resume_print`, `cancel_print`, `set_temperature`, `send_gcode`, `home_axes`, `jog`, `set_fan`, `set_speed`, `set_light`, `load_filament`, `unload_filament`, `emergency_stop`, `mark_bed_cleared`, `list_slice_profiles`, `get_slice_options`, `read_profile_settings`, `get_slice_settings`, `get_slice_history`, `slice_file`, `list_slice_presets`, `save_slice_preset`, `delete_slice_preset`, `get_snapshot` (trả ảnh camera để mô hình tự nhìn bản in).
+Tool: `agent_status`, `list_printers`, `get_printer_status`, `list_drivers`, `add_printer`, `remove_printer`, `detect_printer`, `discover_printers`, `list_files`, `upload_file`, `delete_file`, `list_printer_files`, `print_file`, `list_jobs`, `get_job`, `get_printer_history`, `get_job_history`, `start_job`, `cancel_job`, `pause_print`, `resume_print`, `cancel_print`, `set_temperature`, `send_gcode`, `home_axes`, `jog`, `set_fan`, `set_speed`, `set_light`, `load_filament`, `unload_filament`, `set_ams_tray`, `emergency_stop`, `mark_bed_cleared`, `list_slice_profiles`, `get_slice_options`, `read_profile_settings`, `get_slice_settings`, `get_slice_history`, `slice_file`, `list_slice_presets`, `save_slice_preset`, `delete_slice_preset`, `get_snapshot` (trả ảnh camera để mô hình tự nhìn bản in).
 
 ## CLI
 

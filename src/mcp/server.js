@@ -286,6 +286,16 @@ function toolDefinitions() {
       },
       (api, { printerId: id, ...params }) => api.command({ printerId: id, action: 'unloadFilament', params }),
     ],
+    [
+      'set_ams_tray',
+      {
+        printerId: printerId(),
+        slot: z.number().int().min(0).max(254).describe(arg('filamentSlot')),
+        filament: z.string().optional().describe(arg('trayFilament')),
+        color: z.string().optional().describe(arg('trayColor')),
+      },
+      (api, { printerId: id, ...params }) => api.command({ printerId: id, action: 'setTray', params }),
+    ],
     ['emergency_stop', { printerId: printerId() }, (api, args) => api.command({ ...args, action: 'emergencyStop' })],
     ['mark_bed_cleared', { printerId: printerId() }, (api, args) => api.markBedCleared(args)],
     [

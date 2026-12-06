@@ -116,6 +116,8 @@ export const en = {
   'error.printer_disabled': 'Printer "{name}" is disabled in the agent',
   'error.printer_driver_error': 'The driver of "{name}" could not start: {message}',
   'error.printer_offline': 'Printer "{name}" is offline',
+  'error.bambu_command_unauthorized': 'The printer refused the command (err_code {code}): Authorization Control blocks LAN commands. Turn on LAN Only Mode and Developer Mode on the printer, or make the change in Bambu Studio / Bambu Handy',
+  'error.bambu_command_rejected': 'The printer rejected the command (err_code {code})',
   'error.printer_not_ready': 'Printer "{name}" is not ready to print (printing, in error or offline)',
   'error.printer_busy_printing': 'The printer is printing, this action is not allowed',
   'error.bambu_axis_not_homed': 'Axis {axes} is not homed, home the printer before moving it',
@@ -318,6 +320,8 @@ export const en = {
   'mcp.load_filament.description': 'Load filament into the nozzle. Preheats first when the nozzle is cold. Bambu loads from the AMS tray given by slot, Klipper calls the LOAD_FILAMENT macro when the printer has one.',
   'mcp.unload_filament.title': 'Unload filament',
   'mcp.unload_filament.description': 'Unload filament from the nozzle. Preheats first when the nozzle is cold. Not available while the printer is printing.',
+  'mcp.set_ams_tray.title': 'Set AMS tray',
+  'mcp.set_ams_tray.description': 'Set the filament an AMS tray (or the external spool) reports, as Bambu Studio does: type, color and nozzle range from a slicer filament profile. It only changes what the tray reports, nothing is loaded or moved. Bambu only.',
   'mcp.emergency_stop.title': 'Emergency stop',
   'mcp.emergency_stop.description': 'Emergency stop the printer (M112 or equivalent). Only when the user asks, the printer usually needs a restart afterwards.',
   'mcp.mark_bed_cleared.title': 'Confirm bed cleared',
@@ -443,6 +447,8 @@ export const en = {
   'mcp.arg.filamentTemp': 'Nozzle temperature while loading or unloading, defaults to the current target or 220°C',
   'mcp.arg.filamentLength': 'Length of filament to push or pull in mm, defaults to 100',
   'mcp.arg.filamentSlot': 'Bambu: zero-based AMS tray index, use 254 for the external spool',
+  'mcp.arg.trayFilament': 'Slicer filament profile, exact name or the bare name such as "Bambu Support For PLA" or "Bambu PETG Basic"; leave out to keep the current profile and only change the color',
+  'mcp.arg.trayColor': 'Tray color as hex, e.g. #FF6A13; leave out to keep the current color',
 
   'cli.tagline': '3D PrintAgent - manage 3D printers over REST, WebSocket and MCP',
   'cli.usage': [

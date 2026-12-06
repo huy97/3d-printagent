@@ -118,6 +118,7 @@ const ACTION_PATHS = {
   light: 'light',
   loadFilament: 'load-filament',
   unloadFilament: 'unload-filament',
+  setTray: 'set-tray',
   emergencyStop: 'emergency-stop',
   connect: 'connect',
 };

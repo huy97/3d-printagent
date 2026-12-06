@@ -529,7 +529,7 @@ test('Bambu A2L new protocol: control commands match BambuStudio', async () => {
   assert.deepEqual(driver.status.temps.nozzle, { actual: 244.5, target: 245 });
   assert.deepEqual(driver.status.temps.bed, { actual: 69, target: 70 });
   assert.equal(driver.status.fanSpeed, 40);
-  assert.deepEqual(driver.status.extra.externalSpool, { type: 'PETG', color: '#000000' });
+  assert.deepEqual(driver.status.extra.externalSpool, { type: 'PETG', color: '#000000', profile: null });
   assert.deepEqual(driver.temperatureLimits, { nozzle: 300, bed: 80, chamber: 0 });
 
   await driver.loadFilament({ temperature: 230, slot: 254 });
@@ -537,6 +537,14 @@ test('Bambu A2L new protocol: control commands match BambuStudio', async () => {
   await assert.rejects(driver.loadFilament({ temperature: 230, slot: 0 }), { key: 'error.field_invalid' });
   await driver.unloadFilament({ temperature: 230 });
   assert.deepEqual(body(), { command: 'ams_change_filament', ams_id: 255, target: 255, slot_id: 255, curr_temp: 230, tar_temp: 230 });
+
+  driver.replyTimeoutMs = 10;
+  await driver.setTray({ slot: 254, filament: { id: 'GFG00', settingId: '', type: 'PETG', tempMin: 230, tempMax: 270 }, color: '#ffffff' });
+  assert.deepEqual(body(), {
+    command: 'ams_filament_setting', ams_id: 255, slot_id: 0, tray_id: 254, tray_info_idx: 'GFG00', setting_id: '',
+    tray_color: 'FFFFFFFF', nozzle_temp_min: 230, nozzle_temp_max: 270, tray_type: 'PETG',
+  });
+  await assert.rejects(driver.setTray({ slot: 1, color: '#ffffff' }), { key: 'error.field_invalid' });
 
   await driver.setTemperature('bed', 60);
   assert.deepEqual(body(), { command: 'set_bed_temp', temp: 60 });
@@ -598,4 +606,38 @@ test('Bambu legacy protocol: filament load, fan and homing via G-code with the o
   assert.match(body().param, /\nG1 Y10\.0 F3000\n/);
   await driver.setFan(50);
   assert.deepEqual(body(), { command: 'gcode_line', param: 'M106 P1 S128\n' });
+});
+
+test('Bambu: set_ams_tray targets the AMS slot and keeps the current profile when only the color changes', async () => {
+  const driver = new BambuDriver(
+    { id: 'prn_s', name: 'S', connection: { host: '127.0.0.1', serial: '01P00A123456789', accessCode: '12345678', model: 'P1S' } },
+    {},
+  );
+  const sent = [];
+  driver.client = { connected: true, publish: (topic, payload) => sent.push(JSON.parse(payload)) };
+  driver.report.ams = {
+    ams: [{ id: '0', tray: [{ id: '0' }, { id: '1', tray_info_idx: 'GFA00', tray_type: 'PLA', tray_color: 'FD8008FF', nozzle_temp_min: '190', nozzle_temp_max: '230' }] }],
+  };
+  const body = () => {
+    const { sequence_id: _sequence, ...rest } = sent.at(-1).print;
+    return rest;
+  };
+
+  driver.replyTimeoutMs = 10;
+  await driver.setTray({ slot: 1, filament: { id: 'GFS02', settingId: 'GFSS02', type: 'PLA-S', tempMin: 190, tempMax: 240 } });
+  assert.deepEqual(body(), {
+    command: 'ams_filament_setting', ams_id: 0, slot_id: 1, tray_id: 1, tray_info_idx: 'GFS02', setting_id: 'GFSS02',
+    tray_color: 'FD8008FF', nozzle_temp_min: 190, nozzle_temp_max: 240, tray_type: 'PLA-S',
+  });
+  await driver.setTray({ slot: 1, color: '#FF6A13' });
+  assert.equal(body().tray_info_idx, 'GFA00');
+  assert.equal(body().tray_color, 'FF6A13FF');
+  await assert.rejects(driver.setTray({ slot: 0, color: '#FF6A13' }), { key: 'error.field_required' });
+  driver.client.publish = (topic, payload) => {
+    sent.push(JSON.parse(payload));
+    const { print } = JSON.parse(payload);
+    setImmediate(() => driver.handleMessage(JSON.stringify({ print: { ...print, err_code: 84033543 } })));
+  };
+  await assert.rejects(driver.setTray({ slot: 1, color: '#FF6A13' }), { key: 'error.bambu_command_unauthorized' });
+  await assert.rejects(driver.setTray({ slot: 5, color: '#FF6A13' }), { key: 'error.field_invalid' });
 });

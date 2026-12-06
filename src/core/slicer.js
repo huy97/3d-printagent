@@ -640,6 +640,38 @@ function choosePlate(filament, name, preferred, wanted) {
   return usable.includes(preferred) ? preferred : usable[0];
 }
 
+/**
+ * What AMSMaterialsSetting sends for a filament profile: filament_id, setting_id, the nozzle range, and the tray type
+ * from DynamicPrintConfig::get_filament_type, which reports support filaments as PLA-S, PA-S or ABS-S.
+ * A bare name such as "Bambu Support For PLA" resolves to the variant for the printer's machine profile, else to @base.
+ */
+export function filamentProfile(name, printerId) {
+  const { profiles } = requireSlicer();
+  const wanted = String(name ?? '').trim();
+  const machine = profiles.index.has(`filament|${wanted}`) ? null : suggestMachines(profiles.machines, printerId)[0];
+  const variant = machine
+    ? profiles.filaments.find((item) => item.name.startsWith(`${wanted} @`) && item.printers.includes(machine.name))?.name
+    : null;
+  const resolved = [wanted, variant, `${wanted} @base`].find((item) => item && profiles.index.has(`filament|${item}`));
+  if (!wanted || !resolved) throw badRequest('error.slicer_profile_not_found', { field: 'filament', name: wanted });
+  const file = profiles.index.get(`filament|${resolved}`);
+  const data = flattenProfile(profiles, 'filament', profiles.owners.get(file), resolved);
+  const first = (value) => (Array.isArray(value) ? value[0] : value);
+  const id = first(data.filament_id);
+  const type = first(data.filament_type);
+  if (!id || !type) throw badRequest('error.field_invalid', { field: 'filament' });
+  const support = ['1', 'true'].includes(String(first(data.filament_is_support)));
+  const supportType = { GFS00: 'PLA-S', GFS01: 'PA-S' }[id] ?? { PLA: 'PLA-S', PA: 'PA-S', ABS: 'ABS-S' }[type];
+  return {
+    name: resolved,
+    id,
+    settingId: first(data.setting_id) ?? '',
+    type: support && supportType ? supportType : type,
+    tempMin: Number(first(data.nozzle_temperature_range_low)) || 0,
+    tempMax: Number(first(data.nozzle_temperature_range_high)) || 0,
+  };
+}
+
 function pickProfile(list, name, field) {
   const found = list.find((item) => item.name === name);
   if (!found) throw badRequest('error.slicer_profile_not_found', { field, name });

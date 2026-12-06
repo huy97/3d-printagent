@@ -191,7 +191,7 @@ curl http://127.0.0.1:7790/api/printers/prn_1a2b3c4d5e6f/snapshot \
   -H "x-api-key: p3d_xxx" -o snapshot.jpg
 ```
 
-The available `action` values: `pause`, `resume`, `cancel`, `temperature`, `home`, `jog`, `fan`, `speed`, `light`, `gcode`, `loadFilament`, `unloadFilament`, `emergencyStop`, `connect`. Each command also has its own endpoint, such as `POST /api/printers/:id/pause`, `/temperature` and `/emergency-stop`.
+The available `action` values: `pause`, `resume`, `cancel`, `temperature`, `home`, `jog`, `fan`, `speed`, `light`, `gcode`, `loadFilament`, `unloadFilament`, `setTray`, `emergencyStop`, `connect`. Each command also has its own endpoint, such as `POST /api/printers/:id/pause`, `/temperature` and `/emergency-stop`.
 
 Loading and unloading filament works differently per printer: Marlin (OctoPrint) and Klipper use basic extrusion commands, so they work on any firmware; Klipper prefers the `LOAD_FILAMENT`/`UNLOAD_FILAMENT` macros when the printer has them; Bambu uses its own AMS commands and takes an extra `slot`. The printer heats up before extruding if the nozzle is cold, and refuses below 170°C or while printing. PrusaLink does not expose arbitrary G-code, so it is not supported there.
 

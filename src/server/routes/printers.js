@@ -24,6 +24,7 @@ const ACTION_ROUTES = {
   light: 'light',
   'load-filament': 'loadFilament',
   'unload-filament': 'unloadFilament',
+  'set-tray': 'setTray',
   'emergency-stop': 'emergencyStop',
   calibrate: 'calibrate',
   connect: 'connect',

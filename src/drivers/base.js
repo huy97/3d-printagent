@@ -297,6 +297,10 @@ export class BaseDriver extends EventEmitter {
     return this.sendGcode(this.filamentGcode('load', options));
   }
 
+  async setTray(_options) {
+    this.fail('setTray');
+  }
+
   async unloadFilament(options = {}) {
     if (!this.capabilities.filament) this.fail('filament');
     return this.sendGcode(this.filamentGcode('unload', options));

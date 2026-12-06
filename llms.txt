@@ -187,6 +187,7 @@ Generic endpoint: `POST /api/printers/:id/command` with `{ "action": "...", "par
 | `/gcode` | `gcode` | `gcode` (multi-line allowed) |
 | `/load-filament` | `loadFilament` | `temperature` (°C, defaults to the current target or 220), `length` (mm, 10-1000, default 100), `slot` (Bambu: zero-based AMS tray, 254 for the external spool) |
 | `/unload-filament` | `unloadFilament` | `temperature`, `length` |
+| `/set-tray` | `setTray` | `slot` (Bambu: zero-based AMS tray, 254 for the external spool), `filament` (slicer filament profile, e.g. `Bambu Support For PLA`; omit to keep the current one), `color` (`#RRGGBB`). Only changes what the tray reports |
 | `/calibrate` | `calibrate` | `options` (array of items, see below), `confirmBedClear` |
 | `/emergency-stop` | `emergencyStop` | |
 | `/connect` | `connect` | OctoPrint connect, Klipper firmware restart |
@@ -325,7 +326,7 @@ All channels except `log` are subscribed by default. Change with `{"type":"subsc
 - Streamable HTTP: `http://127.0.0.1:7790/mcp` with the `x-api-key` header.
 - stdio: `npx -y @hyydev/3d-printagent mcp` (or `node bin/3d-printagent.js mcp` from source), with `PRINTAGENT3D_URL` and `PRINTAGENT3D_API_KEY`. By default stdio bridges to the running agent so two processes never talk to the same printer; add `--standalone` when no agent is running.
 
-Tools: `agent_status`, `list_printers`, `get_printer_status`, `list_drivers`, `add_printer`, `remove_printer`, `detect_printer`, `discover_printers`, `list_files`, `upload_file`, `delete_file`, `list_printer_files`, `print_file`, `list_jobs`, `get_job`, `get_printer_history`, `get_job_history`, `start_job`, `cancel_job`, `pause_print`, `resume_print`, `cancel_print`, `set_temperature`, `send_gcode`, `home_axes`, `jog`, `set_fan`, `set_speed`, `set_light`, `load_filament`, `unload_filament`, `emergency_stop`, `mark_bed_cleared`, `list_slice_profiles`, `get_slice_options`, `read_profile_settings`, `get_slice_settings`, `get_slice_history`, `slice_file`, `list_slice_presets`, `save_slice_preset`, `delete_slice_preset`, `get_snapshot` (returns the camera image so the model can look at the print).
+Tools: `agent_status`, `list_printers`, `get_printer_status`, `list_drivers`, `add_printer`, `remove_printer`, `detect_printer`, `discover_printers`, `list_files`, `upload_file`, `delete_file`, `list_printer_files`, `print_file`, `list_jobs`, `get_job`, `get_printer_history`, `get_job_history`, `start_job`, `cancel_job`, `pause_print`, `resume_print`, `cancel_print`, `set_temperature`, `send_gcode`, `home_axes`, `jog`, `set_fan`, `set_speed`, `set_light`, `load_filament`, `unload_filament`, `set_ams_tray`, `emergency_stop`, `mark_bed_cleared`, `list_slice_profiles`, `get_slice_options`, `read_profile_settings`, `get_slice_settings`, `get_slice_history`, `slice_file`, `list_slice_presets`, `save_slice_preset`, `delete_slice_preset`, `get_snapshot` (returns the camera image so the model can look at the print).
 
 ## CLI
 
