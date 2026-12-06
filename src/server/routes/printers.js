@@ -116,7 +116,7 @@ printersRouter.post(
 );
 
 printersRouter.get('/:id/inspect', (req, res) => {
-  res.json({ printerId: req.params.id, inspection: watch.lastInspection(req.params.id), watch: watch.watchStatus() });
+  res.json({ printerId: req.params.id, inspection: watch.lastInspection(req.params.id), plateCheck: watch.lastPlateCheck(req.params.id), watch: watch.watchStatus() });
 });
 
 printersRouter.post('/:id/bed-cleared', (req, res) => {

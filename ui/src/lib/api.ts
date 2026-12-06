@@ -130,6 +130,7 @@ export interface WatchStatus {
   intervalMin: number
   onDetect: 'notify' | 'pause'
   autoDiagnose: boolean
+  plateCheck: 'off' | 'notify' | 'cancel'
 }
 
 export interface PrintReviewFinding {
@@ -896,6 +897,7 @@ export interface AgentConfig {
     minConfidence: number
     onDetect: 'notify' | 'pause'
     autoDiagnose: boolean
+    plateCheck: 'off' | 'notify' | 'cancel'
   }
   notify: {
     telegram: { enabled: boolean; botToken: string | null; chatId: string | null; events: NotifyEvent[]; includeSnapshot: boolean }

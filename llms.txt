@@ -165,6 +165,8 @@ The agent grabs camera frames during a print and asks a vision model whether the
 
 With `autoDiagnose` on, whenever the printer reports an error or raises a severe HMS code, the agent diagnoses it once per fault episode and sends causes and fix steps over Telegram. `GET /api/printers/:id/diagnose` reads that result back.
 
+Plate check at print start: `watch.plateCheck` takes `off` (default), `notify` or `cancel`; it runs independently of `watch.enabled` but still needs `ai.apiKey` and a camera. As soon as a printer goes from idle to printing, including prints sent from the slicer or the printer's own screen, the agent turns the chamber light on if it is off, grabs one frame and asks AI whether the plate is empty. Something on the plate at `minConfidence` or above sends a Telegram alert with the frame; in `cancel` mode the print is cancelled as long as no layer is done. An unclear frame does nothing. A print already running when the agent starts or the printer reconnects is not checked. `GET /api/printers/:id/inspect` returns the latest result under `plateCheck` (`plate`: `clear`, `occupied`, `unclear`). The check takes a few seconds; a printer that is already hot may touch the plate before the cancel arrives.
+
 ## Reviewing a file before printing
 
 `POST /api/files/:id/analyze` (accepts `printerId`, `plate`, `note`) reviews a file you are about to print and flags what is likely to go wrong. The agent computes the certain warnings itself from real measurements, then the model adds risks that are hard to write as rules; in `findings`, `source` says where each came from (`rule` or `ai`).

@@ -203,3 +203,80 @@ test('Auto-diagnose: one AI call per error episode', async () => {
   await printers.command(printer.id, 'gcode', { gcode: 'M999' });
   watch.stopWatcher();
 });
+
+function plate(input) {
+  return { status: 200, body: { model: 'claude-sonnet-5', content: [{ type: 'tool_use', name: 'report_plate', input }] } };
+}
+
+async function startOn(name) {
+  const slow = printers.addPrinter({ name, driver: 'virtual', connection: { simulationSpeed: 1 } });
+  await waitFor(() => printers.isReady(slow.id));
+  printers.setBedClear(slow.id, true);
+  const job = await jobs.createJob({ printerId: slow.id, fileId: file.id, mode: 'now', confirmBedClear: true });
+  return { slow, job };
+}
+
+test('Plate check: something on the plate as a print starts cancels it before the first layer', async () => {
+  updateConfig({ watch: { enabled: false, autoDiagnose: false, plateCheck: 'cancel', minConfidence: 0.7 } });
+  calls.length = 0;
+  reply = () => plate({ plate: 'occupied', confidence: 0.93, summary: 'A finished part sits in the middle of the plate' });
+  watch.startWatcher();
+
+  const { slow, job } = await startOn('Sim ban chua don');
+  await waitFor(() => (jobs.getJob(job.id).status === 'canceled' ? true : null));
+  assert.equal(watch.lastPlateCheck(slow.id).plate, 'occupied');
+  assert.equal(calls.length, 1, 'one print start means one AI call');
+  assert.equal(calls[0].tool_choice.name, 'report_plate');
+  assert.equal(calls[0].messages[0].content[0].type, 'image');
+
+  watch.stopWatcher();
+  await printers.removePrinter(slow.id);
+});
+
+test('Plate check: a clear plate, an unclear frame or low confidence lets the print go on', async () => {
+  updateConfig({ watch: { plateCheck: 'cancel', minConfidence: 0.7 } });
+  watch.startWatcher();
+  const answers = [
+    { plate: 'clear', confidence: 0.95, summary: 'Bare plate' },
+    { plate: 'unclear', confidence: 0.2, summary: 'Too dark' },
+    { plate: 'occupied', confidence: 0.4, summary: 'Maybe a mark on the sheet' },
+  ];
+  for (const [index, answer] of answers.entries()) {
+    calls.length = 0;
+    reply = () => plate(answer);
+    const { slow, job } = await startOn(`Sim ban trong ${index}`);
+    await waitFor(() => (watch.lastPlateCheck(slow.id)?.plate ? true : null));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(printers.statusOf(slow.id).state, 'printing', `${answer.plate} must not stop the print`);
+    await printers.command(slow.id, 'cancel');
+    await waitFor(() => (jobs.getJob(job.id).status === 'canceled' ? true : null));
+    await printers.removePrinter(slow.id);
+  }
+  watch.stopWatcher();
+});
+
+test('Plate check: off by default, and notify mode never cancels', async () => {
+  watch.startWatcher();
+  reply = () => plate({ plate: 'occupied', confidence: 0.95, summary: 'A part on the plate' });
+
+  updateConfig({ watch: { plateCheck: 'off' } });
+  calls.length = 0;
+  let run = await startOn('Sim tat kiem tra');
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal(calls.length, 0, 'off means no AI call');
+  await printers.command(run.slow.id, 'cancel');
+  await waitFor(() => (jobs.getJob(run.job.id).status === 'canceled' ? true : null));
+  await printers.removePrinter(run.slow.id);
+
+  updateConfig({ watch: { plateCheck: 'notify' } });
+  run = await startOn('Sim chi bao');
+  await waitFor(() => (watch.lastPlateCheck(run.slow.id)?.plate ? true : null));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(printers.statusOf(run.slow.id).state, 'printing', 'notify mode only reports');
+  await printers.command(run.slow.id, 'cancel');
+  await waitFor(() => (jobs.getJob(run.job.id).status === 'canceled' ? true : null));
+  await printers.removePrinter(run.slow.id);
+
+  updateConfig({ watch: { plateCheck: 'off' } });
+  watch.stopWatcher();
+});

@@ -22,6 +22,7 @@ import { VERSION } from '../../util/version.js';
 export const systemRouter = Router();
 
 export const WATCH_ACTIONS = ['notify', 'pause'];
+export const PLATE_CHECKS = ['off', 'notify', 'cancel'];
 
 function databaseSize() {
   let total = 0;
@@ -186,6 +187,9 @@ systemRouter.put('/settings', (req, res) => {
   }
   if (patch.watch?.onDetect !== undefined && !WATCH_ACTIONS.includes(patch.watch.onDetect)) {
     throw badRequest('error.field_invalid', { field: 'watch.onDetect' });
+  }
+  if (patch.watch?.plateCheck !== undefined && !PLATE_CHECKS.includes(patch.watch.plateCheck)) {
+    throw badRequest('error.field_invalid', { field: 'watch.plateCheck' });
   }
   if (patch.watch?.minConfidence !== undefined) {
     const value = Number(patch.watch.minConfidence);

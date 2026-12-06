@@ -12,7 +12,7 @@ const log = createLogger('prompts');
 const BUILTIN_DIR = fileURLToPath(new URL('./prompts/', import.meta.url));
 
 /** Each name is an .md file in src/core/prompts, and one model call site in advisor. */
-export const PROMPTS = ['chat', 'diagnose', 'inspect', 'review'];
+export const PROMPTS = ['chat', 'diagnose', 'inspect', 'plate', 'review'];
 
 const MAX_LENGTH = 20000;
 

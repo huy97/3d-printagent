@@ -1,5 +1,5 @@
 import { getConfig } from './config.js';
-import { inspectPrint, diagnose } from './advisor.js';
+import { inspectPrint, inspectPlate, diagnose } from './advisor.js';
 import { sendTelegram } from './notify.js';
 import * as printers from './printers.js';
 import { t } from '../i18n/index.js';
@@ -18,6 +18,10 @@ const WAITING_STAGES = new Set(['preparing', 'heating']);
 
 const inspections = new Map();
 const diagnoses = new Map();
+const plateChecks = new Map();
+const lastStates = new Map();
+const ACTIVE_STATES = new Set(['printing', 'paused']);
+const LIGHT_SETTLE_MS = 1500;
 const watched = new Map();
 let timer = null;
 let listening = false;
@@ -198,7 +202,71 @@ async function runDiagnose(printerId, key) {
   }
 }
 
+function plateMessage(record, result, { cancelled, cancelError }) {
+  const lines = [`<b>${escapeHtml(t('watch.plate_title'))}</b>`];
+  lines.push(escapeHtml(t('watch.line_printer', { printer: record.name })));
+  if (result.job) lines.push(escapeHtml(t('watch.line_file', { file: result.job })));
+  lines.push(escapeHtml(t('watch.plate_confidence', { percent: Math.round(result.confidence * 100) })));
+  if (result.summary) lines.push(escapeHtml(result.summary));
+  if (cancelled) lines.push('', escapeHtml(t('watch.plate_cancelled')));
+  else if (cancelError) lines.push('', escapeHtml(t('watch.plate_cancel_failed', { error: cancelError })));
+  return lines.join('\n');
+}
+
+/** Still the same print, and still before its first layer: the model takes seconds, the printer does not wait. */
+function stillStarting(printerId, file) {
+  const status = printers.statusOf(printerId);
+  return status.state === 'printing' && status.job?.file === file && !(Number(status.job.layer) >= 1);
+}
+
+async function checkPlate(printerId, file, mode) {
+  const record = printers.getRecord(printerId);
+  try {
+    const canLight = printers.listPrinters().find((item) => item.id === printerId)?.capabilities?.light;
+    if (canLight && printers.statusOf(printerId).light === false) {
+      await printers.command(printerId, 'light', { on: true }, { origin: 'watch' }).catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, LIGHT_SETTLE_MS));
+    }
+    const photo = await snapshotOf(printerId);
+    const result = await inspectPlate({ printerId, photo });
+    plateChecks.set(printerId, result);
+    if (result.plate !== 'occupied' || result.confidence < (Number(settings().minConfidence) || 0.75)) return;
+
+    let cancelled = false;
+    let cancelError = null;
+    if (mode === 'cancel' && stillStarting(printerId, file)) {
+      try {
+        await printers.command(printerId, 'cancel', {}, { origin: 'watch' });
+        cancelled = true;
+      } catch (error) {
+        cancelError = error.message;
+        log.warn(`Failed to cancel ${record.name}: ${error.message}`);
+      }
+    }
+    log.warn(`${record.name}: plate not clear at print start (${Math.round(result.confidence * 100)}%)${cancelled ? ', print cancelled' : ''}`);
+    await tell(plateMessage(record, result, { cancelled, cancelError }), photo);
+  } catch (error) {
+    plateChecks.set(printerId, { printerId, error: error.message, at: new Date().toISOString() });
+    log.warn(`Failed to check the plate of ${record.name}: ${error.message}`);
+  }
+}
+
+/** A print seen starting, from the agent or from outside (the slicer, the printer's own screen), gets its plate checked once. */
+function onPrintStart(printerId, status) {
+  const previous = lastStates.get(printerId);
+  lastStates.set(printerId, status.state);
+  const mode = settings().plateCheck ?? 'off';
+  if (mode === 'off' || !getConfig().ai?.apiKey) return;
+  // With no earlier state, or coming back from offline, the print may be half done: a plate with a part on it is then correct.
+  if (!previous || previous === 'offline' || ACTIVE_STATES.has(previous)) return;
+  if (status.state !== 'printing' || !status.job?.file || Number(status.job.layer) >= 1) return;
+  const record = printers.listPrinters().find((item) => item.id === printerId);
+  if (!record?.enabled || !record.capabilities?.camera) return;
+  void checkPlate(printerId, status.job.file, mode);
+}
+
 function onStatus({ printerId, status }) {
+  onPrintStart(printerId, status);
   if (!settings().autoDiagnose || !getConfig().ai?.apiKey) return;
   const key = faultKey(status);
   if (!key) {
@@ -228,10 +296,16 @@ export function stopWatcher() {
   watched.clear();
   inspections.clear();
   diagnoses.clear();
+  plateChecks.clear();
+  lastStates.clear();
 }
 
 export function lastInspection(printerId) {
   return inspections.get(printerId) ?? null;
+}
+
+export function lastPlateCheck(printerId) {
+  return plateChecks.get(printerId) ?? null;
 }
 
 export function lastDiagnosis(printerId) {
@@ -255,5 +329,6 @@ export function watchStatus() {
     intervalMin: Number(config.intervalMin) || 10,
     onDetect: config.onDetect ?? 'notify',
     autoDiagnose: Boolean(config.autoDiagnose),
+    plateCheck: config.plateCheck ?? 'off',
   };
 }

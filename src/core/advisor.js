@@ -878,6 +878,81 @@ export async function inspectPrint(input = {}) {
   };
 }
 
+const PLATE_STATES = ['clear', 'occupied', 'unclear'];
+
+/** Ask the vision model whether the build plate is empty, from one camera frame taken as a print starts. */
+export async function inspectPlate(input = {}) {
+  const settings = aiSettings();
+  const record = printers.getRecord(input.printerId ?? input.printer);
+  const status = printers.statusOf(record.id);
+  const photo = input.photo ?? (await printers.snapshot(record.id));
+  if (!photo?.buffer?.length) throw upstreamError('error.camera_failed', { detail: 'empty frame' });
+  if (photo.buffer.length > MAX_IMAGE_BYTES) {
+    throw badRequest('error.ai_image_too_large', { limit: Math.round(MAX_IMAGE_BYTES / (1024 * 1024)) });
+  }
+
+  const prompt = [
+    `Printer: ${record.name} (${driverClass(record.driver).label})`,
+    record.connection?.model ? `Model: ${record.connection.model}` : null,
+    status?.job?.file ? `About to print: ${status.job.file}` : null,
+    `Answer in this language: ${input.locale === 'en' ? 'English' : 'Vietnamese'}.`,
+  ]
+    .filter((line) => line !== null)
+    .join('\n');
+
+  const started = Date.now();
+  const data = await callModel(settings, {
+    system: systemPrompt('plate'),
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'image',
+            source: {
+              type: 'base64',
+              media_type: IMAGE_TYPES.has(photo.mime) ? photo.mime : 'image/jpeg',
+              data: photo.buffer.toString('base64'),
+            },
+          },
+          { type: 'text', text: prompt },
+        ],
+      },
+    ],
+    tools: [
+      {
+        name: 'report_plate',
+        description: 'Whether the build plate in the image is empty.',
+        input_schema: {
+          type: 'object',
+          properties: {
+            plate: { type: 'string', enum: PLATE_STATES, description: 'clear means a bare plate, occupied means something is on it, unclear means the image is not enough to judge.' },
+            confidence: { type: 'number', minimum: 0, maximum: 1, description: 'Confidence in the conclusion, from 0 to 1.' },
+            summary: { type: 'string', description: 'One to two sentences saying what is on the plate and where.' },
+          },
+          required: ['plate', 'confidence', 'summary'],
+        },
+      },
+    ],
+    tool_choice: { type: 'tool', name: 'report_plate' },
+  });
+
+  const call = (data.content ?? []).find((item) => item.type === 'tool_use');
+  if (!call) throw upstreamError('error.ai_failed', { message: 'no verdict' });
+  const result = call.input ?? {};
+  const confidence = Number(result.confidence);
+  log.info(`Checked the plate of ${record.name}: ${result.plate} in ${Date.now() - started}ms`);
+  return {
+    printerId: record.id,
+    plate: PLATE_STATES.includes(result.plate) ? result.plate : 'unclear',
+    confidence: Number.isFinite(confidence) ? Math.min(1, Math.max(0, confidence)) : 0,
+    summary: String(result.summary ?? '').slice(0, 1000),
+    job: status?.job?.file ?? null,
+    model: data.model ?? settings.model,
+    at: new Date().toISOString(),
+  };
+}
+
 const REVIEW_VERDICTS = ['ok', 'warning', 'risky'];
 
 function textList(value, limit = 8) {

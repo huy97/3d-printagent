@@ -71,6 +71,7 @@ const DEFAULTS = {
     minConfidence: 0.75,
     onDetect: 'notify',
     autoDiagnose: false,
+    plateCheck: 'off',
   },
   ai: {
     authType: 'api_key',

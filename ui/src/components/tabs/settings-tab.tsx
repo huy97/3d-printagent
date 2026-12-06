@@ -25,6 +25,7 @@ import {
 } from '@/lib/api'
 
 const WATCH_ACTIONS = ['notify', 'pause'] as const
+const PLATE_CHECKS = ['off', 'notify', 'cancel'] as const
 
 const splitList = (value: string) =>
   value
@@ -112,6 +113,7 @@ export function SettingsTab() {
         minConfidence: Number(draft.watch.minConfidence),
         onDetect: draft.watch.onDetect,
         autoDiagnose: draft.watch.autoDiagnose,
+        plateCheck: draft.watch.plateCheck ?? 'off',
       },
       notify: {
         telegram: {
@@ -536,6 +538,13 @@ export function SettingsTab() {
             checked={draft.watch.autoDiagnose}
             onChange={(autoDiagnose) => patch('watch', { autoDiagnose })}
           />
+          <Field label={t('settings.watch_plate')} hint={t('settings.watch_plate_hint')}>
+            <SelectField
+              value={draft.watch.plateCheck ?? 'off'}
+              onChange={(value) => patch('watch', { plateCheck: value as 'off' | 'notify' | 'cancel' })}
+              options={PLATE_CHECKS.map((value) => ({ value, label: t(`settings.watch_plate_${value}` as never) }))}
+            />
+          </Field>
           <p className="text-muted-foreground text-xs sm:col-span-2">
             {draft.ai.apiKey ? t('settings.watch_cost') : t('settings.watch_needs_key')}
           </p>
