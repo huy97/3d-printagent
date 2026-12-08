@@ -5,7 +5,7 @@ import * as printers from './printers.js';
 import { t } from '../i18n/index.js';
 import { createLogger } from '../util/logger.js';
 
-/** Inspects camera snapshots with AI while printing, and diagnoses automatically when the printer reports an error. */
+/** Inspects camera snapshots with AI while printing; alerts and diagnoses automatically when the printer reports an error. */
 
 const log = createLogger('watch');
 
@@ -18,9 +18,11 @@ const WAITING_STAGES = new Set(['preparing', 'heating']);
 
 const inspections = new Map();
 const diagnoses = new Map();
+const faultAlerts = new Map();
 const plateChecks = new Map();
 const lastStates = new Map();
 const ACTIVE_STATES = new Set(['printing', 'paused']);
+const FAULT_SEVERITIES = ['fatal', 'serious'];
 const LIGHT_SETTLE_MS = 1500;
 const watched = new Map();
 let timer = null;
@@ -181,12 +183,47 @@ function diagnosisMessage(record, result) {
 /** The printer's active error codes, used as a marker so each fault is diagnosed only once. */
 function faultKey(status) {
   const codes = (status.extra?.hms ?? [])
-    .filter((item) => ['fatal', 'serious'].includes(item?.severity))
+    .filter((item) => FAULT_SEVERITIES.includes(item?.severity))
     .map((item) => item?.code)
     .filter(Boolean)
     .sort();
   if (codes.length > 0) return codes.join(',');
   return status.state === 'error' ? `state:${status.message ?? 'error'}` : null;
+}
+
+function faultMessage(record, status, { followUp }) {
+  const lines = [`<b>${escapeHtml(t('watch.fault_title', { printer: record.name }))}</b>`];
+  if (status.job?.file) {
+    const layer = Number(status.job.layer) > 0 && status.job.totalLayers ? ` (${status.job.layer}/${status.job.totalLayers})` : '';
+    lines.push(escapeHtml(t('watch.fault_job', { file: status.job.file }) + layer));
+  }
+  const codes = (status.extra?.hms ?? []).filter((item) => FAULT_SEVERITIES.includes(item?.severity));
+  for (const item of codes) lines.push(`- <code>${escapeHtml(item.code)}</code>${item.text ? `: ${escapeHtml(item.text)}` : ''}`);
+  if (codes.length === 0 && status.message) lines.push(escapeHtml(status.message));
+  if (followUp) lines.push('', escapeHtml(t('watch.fault_follow_up')));
+  return lines.join('\n');
+}
+
+/** The plain alert goes out first so the user knows at once; the AI explanation follows as a second message. */
+async function alertFault(printerId, status, { followUp }) {
+  const record = printers.getRecord(printerId);
+  let photo = null;
+  if (getConfig().notify?.telegram?.includeSnapshot !== false && record.capabilities?.camera) {
+    photo = await snapshotOf(printerId).catch(() => null);
+  }
+  log.warn(`${record.name} reported an error: ${faultKey(status)}`);
+  await tell(faultMessage(record, status, { followUp }), photo);
+}
+
+async function onFault(printerId, status, key) {
+  const config = settings();
+  const diagnoseToo = Boolean(config.autoDiagnose && getConfig().ai?.apiKey) && diagnoses.get(printerId)?.fault !== key;
+  if (diagnoseToo) diagnoses.set(printerId, { printerId, fault: key, pending: true, at: new Date().toISOString() });
+  if (config.faultAlert !== false && telegramReady() && faultAlerts.get(printerId) !== key) {
+    faultAlerts.set(printerId, key);
+    await alertFault(printerId, status, { followUp: diagnoseToo }).catch((error) => log.warn(`Failed to alert about ${printerId}: ${error.message}`));
+  }
+  if (diagnoseToo) await runDiagnose(printerId, key);
 }
 
 async function runDiagnose(printerId, key) {
@@ -267,15 +304,13 @@ function onPrintStart(printerId, status) {
 
 function onStatus({ printerId, status }) {
   onPrintStart(printerId, status);
-  if (!settings().autoDiagnose || !getConfig().ai?.apiKey) return;
   const key = faultKey(status);
   if (!key) {
+    faultAlerts.delete(printerId);
     if (diagnoses.get(printerId)?.fault) diagnoses.delete(printerId);
     return;
   }
-  if (diagnoses.get(printerId)?.fault === key) return;
-  diagnoses.set(printerId, { printerId, fault: key, pending: true, at: new Date().toISOString() });
-  void runDiagnose(printerId, key);
+  void onFault(printerId, status, key);
 }
 
 export function startWatcher() {
@@ -296,6 +331,7 @@ export function stopWatcher() {
   watched.clear();
   inspections.clear();
   diagnoses.clear();
+  faultAlerts.clear();
   plateChecks.clear();
   lastStates.clear();
 }
@@ -329,6 +365,7 @@ export function watchStatus() {
     intervalMin: Number(config.intervalMin) || 10,
     onDetect: config.onDetect ?? 'notify',
     autoDiagnose: Boolean(config.autoDiagnose),
+    faultAlert: config.faultAlert !== false,
     plateCheck: config.plateCheck ?? 'off',
   };
 }

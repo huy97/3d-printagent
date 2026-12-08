@@ -130,6 +130,7 @@ export interface WatchStatus {
   intervalMin: number
   onDetect: 'notify' | 'pause'
   autoDiagnose: boolean
+  faultAlert: boolean
   plateCheck: 'off' | 'notify' | 'cancel'
 }
 
@@ -897,6 +898,7 @@ export interface AgentConfig {
     minConfidence: number
     onDetect: 'notify' | 'pause'
     autoDiagnose: boolean
+    faultAlert?: boolean
     plateCheck: 'off' | 'notify' | 'cancel'
   }
   notify: {

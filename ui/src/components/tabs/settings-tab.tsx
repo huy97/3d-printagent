@@ -113,6 +113,7 @@ export function SettingsTab() {
         minConfidence: Number(draft.watch.minConfidence),
         onDetect: draft.watch.onDetect,
         autoDiagnose: draft.watch.autoDiagnose,
+        faultAlert: draft.watch.faultAlert ?? true,
         plateCheck: draft.watch.plateCheck ?? 'off',
       },
       notify: {
@@ -532,6 +533,12 @@ export function SettingsTab() {
               onChange={(event) => patch('watch', { minConfidence: Math.min(1, Math.max(0.3, num(event.target.value, 75) / 100)) })}
             />
           </Field>
+          <SwitchField
+            label={t('settings.watch_fault')}
+            hint={t('settings.watch_fault_hint')}
+            checked={draft.watch.faultAlert ?? true}
+            onChange={(faultAlert) => patch('watch', { faultAlert })}
+          />
           <SwitchField
             label={t('settings.watch_diagnose')}
             hint={t('settings.watch_diagnose_hint')}

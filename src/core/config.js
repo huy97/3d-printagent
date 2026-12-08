@@ -71,6 +71,7 @@ const DEFAULTS = {
     minConfidence: 0.75,
     onDetect: 'notify',
     autoDiagnose: false,
+    faultAlert: true,
     plateCheck: 'off',
   },
   ai: {

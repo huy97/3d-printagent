@@ -204,6 +204,51 @@ test('Auto-diagnose: one AI call per error episode', async () => {
   watch.stopWatcher();
 });
 
+test('Fault alert: the plain Telegram message goes out before the AI diagnosis', async () => {
+  const realFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('https://api.telegram.org/')) return realFetch(url, init);
+    sent.push(JSON.parse(init.body).text);
+    return new Response(JSON.stringify({ ok: true, result: { chat: { id: 4242 } } }), { status: 200 });
+  };
+  updateConfig({
+    notify: { telegram: { enabled: true, botToken: '123:abc', chatId: '4242', includeSnapshot: false } },
+    watch: { autoDiagnose: true, faultAlert: true },
+  });
+  reply = () => ({
+    status: 200,
+    body: {
+      model: 'claude-sonnet-5',
+      content: [{ type: 'tool_use', name: 'diagnose_printer', input: { summary: 'Stopped by M112', causes: [], steps: ['Restart'], severity: 'warning' } }],
+    },
+  });
+
+  try {
+    watch.startWatcher();
+    await printers.command(printer.id, 'gcode', { gcode: 'M112' });
+    await waitFor(() => (sent.length >= 2 ? true : null));
+    assert.match(sent[0], /Sim soi anh/);
+    assert.doesNotMatch(sent[0], /Stopped by M112/, 'the first message must not wait for AI');
+    assert.match(sent[1], /Stopped by M112/);
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    assert.equal(sent.length, 2, 'one alert and one diagnosis per error episode');
+
+    updateConfig({ watch: { autoDiagnose: false } });
+    await printers.command(printer.id, 'gcode', { gcode: 'M999' });
+    await waitFor(() => (printers.statusOf(printer.id).state !== 'error' ? true : null));
+    await printers.command(printer.id, 'gcode', { gcode: 'M112' });
+    await waitFor(() => (sent.length >= 3 ? true : null));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    assert.equal(sent.length, 3, 'without autoDiagnose only the plain alert is sent');
+  } finally {
+    await printers.command(printer.id, 'gcode', { gcode: 'M999' });
+    watch.stopWatcher();
+    updateConfig({ notify: { telegram: { enabled: false } }, watch: { autoDiagnose: false } });
+    globalThis.fetch = realFetch;
+  }
+});
+
 function plate(input) {
   return { status: 200, body: { model: 'claude-sonnet-5', content: [{ type: 'tool_use', name: 'report_plate', input }] } };
 }
