@@ -140,7 +140,17 @@ function aiSettings() {
   };
 }
 
-async function callModel({ apiKey, authType, baseUrl, model }, body) {
+/** Some models refuse a forced tool; they still call it when left free, because every prompt asks for the result through the tool. */
+async function callModel(settings, body) {
+  try {
+    return await postMessages(settings, body);
+  } catch (error) {
+    if (body.tool_choice?.type !== 'tool' || !/tool_choice/i.test(error.params?.message ?? '')) throw error;
+    return postMessages(settings, { ...body, tool_choice: { type: 'auto' } });
+  }
+}
+
+async function postMessages({ apiKey, authType, baseUrl, model }, body) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   let response;

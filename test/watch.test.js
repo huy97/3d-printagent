@@ -204,6 +204,23 @@ test('Auto-diagnose: one AI call per error episode', async () => {
   watch.stopWatcher();
 });
 
+test('A model that refuses a forced tool is asked again with the tool left free', async () => {
+  const seen = [];
+  reply = (body) => {
+    seen.push(body.tool_choice?.type);
+    if (body.tool_choice?.type === 'tool') {
+      return { status: 400, body: { error: { message: 'tool_choice: type "tool" and "any" are not supported for this model.' } } };
+    }
+    return {
+      status: 200,
+      body: { model: 'claude-sonnet-5', content: [{ type: 'tool_use', name: 'diagnose_printer', input: { summary: 'Fine', causes: [], steps: [], severity: 'info' } }] },
+    };
+  };
+  const result = await advisor.diagnose({ printerId: printer.id });
+  assert.equal(result.summary, 'Fine');
+  assert.deepEqual(seen, ['tool', 'auto']);
+});
+
 test('Fault alert: the plain Telegram message goes out before the AI diagnosis', async () => {
   const realFetch = globalThis.fetch;
   const sent = [];
