@@ -1,14 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import tls from 'node:tls';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { OctoPrintDriver } from '../src/drivers/octoprint.js';
 import { MoonrakerDriver } from '../src/drivers/moonraker.js';
 import { PrusaLinkDriver } from '../src/drivers/prusalink.js';
 import { parseBambuAnnouncement } from '../src/core/discovery.js';
-import { BambuDriver, bambuModelFromCode, bambuModelFromSerial, resolveBambuModel } from '../src/drivers/bambu.js';
+import { BambuDriver, jpegSnapshot, bambuModelFromCode, bambuModelFromSerial, resolveBambuModel } from '../src/drivers/bambu.js';
 import { mockServer } from './helpers.js';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'p3d-drv-'));
@@ -641,4 +643,31 @@ test('Bambu: set_ams_tray targets the AMS slot and keeps the current profile whe
   };
   await assert.rejects(driver.setTray({ slot: 1, color: '#FF6A13' }), { key: 'error.bambu_command_unauthorized' });
   await assert.rejects(driver.setTray({ slot: 5, color: '#FF6A13' }), { key: 'error.field_invalid' });
+});
+
+test('Bambu JPEG camera: the snapshot is the frame after the one sent on connect', async (t) => {
+  try {
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=cam', '-keyout', path.join(dir, 'cam.key'), '-out', path.join(dir, 'cam.crt')], { stdio: 'ignore' });
+  } catch {
+    t.skip('openssl is not available');
+    return;
+  }
+  const frame = (tag) => {
+    const image = Buffer.from([0xff, 0xd8, tag, 0xff, 0xd9]);
+    const header = Buffer.alloc(16);
+    header.writeUInt32LE(image.length, 0);
+    return Buffer.concat([header, image]);
+  };
+  let frames = [1, 2];
+  const server = tls.createServer({ key: readFileSync(path.join(dir, 'cam.key')), cert: readFileSync(path.join(dir, 'cam.crt')) }, (socket) => {
+    socket.on('error', () => {});
+    socket.once('data', () => frames.forEach((tag, index) => setTimeout(() => socket.writable && socket.write(frame(tag)), index * 30)));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const { port } = server.address();
+
+  assert.equal((await jpegSnapshot('127.0.0.1', '12345678', { port })).buffer[2], 2);
+  frames = [1];
+  assert.equal((await jpegSnapshot('127.0.0.1', '12345678', { port, freshWaitMs: 50 })).buffer[2], 1);
 });

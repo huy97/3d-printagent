@@ -929,14 +929,14 @@ const CAMERA_IDLE_MS = 15000;
  * P1, A1, A2L camera: an 80-byte auth packet, after which the printer pushes continuously, each frame being a 16-byte header + JPEG.
  * `onFrame` is called per frame, so it serves both snapshots and the live stream.
  */
-function cameraSocket(host, accessCode, { onFrame, onClose, onError } = {}) {
+function cameraSocket(host, accessCode, { port = 6000, onFrame, onClose, onError } = {}) {
   const auth = Buffer.alloc(80);
   auth.writeUInt32LE(0x40, 0);
   auth.writeUInt32LE(0x3000, 4);
   auth.write('bblp', 16, 'ascii');
   auth.write(String(accessCode), 48, 'ascii');
   let buffer = Buffer.alloc(0);
-  const socket = tls.connect({ host, port: 6000, rejectUnauthorized: false }, () => socket.write(auth));
+  const socket = tls.connect({ host, port, rejectUnauthorized: false }, () => socket.write(auth));
   // When the printer goes silent the socket just hangs, cut it so the layer above reconnects instead of waiting forever.
   socket.setTimeout(CAMERA_IDLE_MS, () => socket.destroy(upstreamError('error.camera_failed', { detail: 'timeout' })));
   socket.on('data', (chunk) => {
@@ -963,14 +963,27 @@ function cameraSocket(host, accessCode, { onFrame, onClose, onError } = {}) {
   return socket;
 }
 
-function jpegSnapshot(host, accessCode) {
+const CAMERA_FRESH_WAIT_MS = 4000;
+
+/** The frame the printer sends on connect can be one it encoded long before; the next one is live, so that is the snapshot. */
+export function jpegSnapshot(host, accessCode, { port = 6000, freshWaitMs = CAMERA_FRESH_WAIT_MS } = {}) {
   return new Promise((resolve, reject) => {
     let settled = false;
+    let fallback = null;
+    const done = (image) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(fallback);
+      socket.destroy();
+      resolve({ buffer: image, mime: 'image/jpeg' });
+    };
+    let first = null;
     const socket = cameraSocket(host, accessCode, {
+      port,
       onFrame: (image) => {
-        settled = true;
-        socket.destroy();
-        resolve({ buffer: image, mime: 'image/jpeg' });
+        if (first) return done(image);
+        first = image;
+        fallback = setTimeout(() => done(first), freshWaitMs);
       },
       onError: (error) => {
         if (settled) return;
